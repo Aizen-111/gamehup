@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GameHub — منصة نشر ومشاركة الألعاب</title>
+  <meta name="description" content="انشر ألعابك، جرّب ألعاب الويب، وعاين نماذج 3D مباشرة على GameHub." />
+
+  <!-- ضع كود إثبات ملكية جوجل هنا من Google Search Console -->
+  <!-- مثال: <meta name="google-site-verification" content="YOUR_VERIFICATION_CODE" /> -->
+
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --accent: #6366f1;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #1e293b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 15, 25, 0.9);
+      position: sticky;
+      top: 0;
+    }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #cbd5e1;
+    }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, select, textarea, button {
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 9px 12px;
+      font-size: 14px;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h3 { margin: 0; font-size: 18px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14px; }
+    .card-actions { display: flex; gap: 8px; margin-top: auto; }
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg);
+      color: var(--text);
+      width: min(520px, 94vw);
+      padding: 20px;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    form { display: flex; flex-direction: column; gap: 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>GameHub</strong>
+      <span id="modeBadge" class="badge">وضع محلي (Local)</span>
+    </div>
+    <div class="controls">
+      <input id="searchInput" type="search" placeholder="ابحث عن لعبة..." />
+      <select id="categoryFilter">
+        <option value="all">كل التصنيفات</option>
+        <option value="أكشن">أكشن</option>
+        <option value="ألغاز">ألغاز</option>
+        <option value="3D">3D</option>
+      </select>
+      <button id="openPublishBtn" class="primary">+ نشر لعبة</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="gamesGrid" class="grid"></div>
+  </main>
+
+  <dialog id="publishDialog">
+    <form id="publishForm">
+      <h3>نشر لعبة جديدة</h3>
+      <input name="title" required placeholder="عنوان اللعبة" />
+      <select name="category">
+        <option value="أكشن">أكشن</option>
+        <option value="ألغاز">ألغاز</option>
+        <option value="3D">3D</option>
+      </select>
+      <input name="url" type="url" required placeholder="رابط اللعبة (https://...)" />
+      <textarea name="description" rows="3" placeholder="وصف مختصر..."></textarea>
+      <div class="card-actions">
+        <button type="submit" class="primary">نشر</button>
+        <button type="button" id="closeDialogBtn">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module">
+    const LOCAL_KEY = "gamehub_games_v1";
+
+    // استبدل هذه القيم ببيانات مشروعك من Firebase Console لتفعيل المشاركة العامة
+    const firebaseConfig = {
+      apiKey: "",
+      authDomain: "",
+      projectId: "",
+      storageBucket: "",
+      messagingSenderId: "",
+      appId: ""
+    };
+
+    const seedGames = [
+      { id: "1", title: "الثعبان النيون", category: "أكشن", description: "لعبة ويب سريعة.", url: "https://example.com", likes: 0 },
+      { id: "2", title: "تحدي X-O", category: "ألغاز", description: "مواجهة ذكية.", url: "https://example.com", likes: 0 }
+    ];
+
+    let db = null;
+    let firestoreApi = null;
+    let games = [];
+
+    const grid = document.getElementById("gamesGrid");
+    const searchInput = document.getElementById("searchInput");
+    const categoryFilter = document.getElementById("categoryFilter");
+    const modeBadge = document.getElementById("modeBadge");
+    const dialog = document.getElementById("publishDialog");
+
+    async function initStorage() {
+      if (firebaseConfig.apiKey && firebaseConfig.projectId) {
+        try {
+          const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
+          const fs = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+          const app = initializeApp(firebaseConfig);
+          db = fs.getFirestore(app);
+          firestoreApi = fs;
+          modeBadge.textContent = "متصل بـ Firebase (مشترك)";
+          await loadFromFirebase();
+          return;
+        } catch (err) {
+          console.warn("تعذر الاتصال بـ Firebase، تم التحويل للوضع المحلي:", err);
+        }
+      }
+      const saved = JSON.parse(localStorage.getItem(LOCAL_KEY) || "null");
+      games = Array.isArray(saved) ? saved : seedGames;
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(games));
+      render();
+    }
+
+    async function loadFromFirebase() {
+      const snap = await firestoreApi.getDocs(firestoreApi.collection(db, "games"));
+      games = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }
+
+    async function addGame(game) {
+      if (db && firestoreApi) {
+        const ref = await firestoreApi.addDoc(firestoreApi.collection(db, "games"), game);
+        games.unshift({ id: ref.id, ...game });
+      } else {
+        const item = { id: String(Date.now()), ...game };
+        games.unshift(item);
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(games));
+      }
+      render();
+    }
+
+    async function likeGame(game) {
+      const nextLikes = (game.likes || 0) + 1;
+      game.likes = nextLikes;
+      if (db && firestoreApi) {
+        await firestoreApi.updateDoc(firestoreApi.doc(db, "games", game.id), { likes: nextLikes });
+      } else {
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(games));
+      }
+      render();
+    }
+
+    function render() {
+      const q = searchInput.value.trim().toLowerCase();
+      const cat = categoryFilter.value;
+      const filtered = games.filter((g) => {
+        const matchCat = cat === "all" || g.category === cat;
+        const matchQ = !q || g.title.toLowerCase().includes(q) || (g.description || "").toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      grid.innerHTML = filtered.map((g) => `
+        <article class="card">
+          <span class="badge">${g.category || "عام"}</span>
+          <h3>${escapeHtml(g.title)}</h3>
+          <p>${escapeHtml(g.description || "")}</p>
+          <div class="card-actions">
+            <a href="${escapeAttr(g.url)}" target="_blank" rel="noopener">تشغيل</a>
+            <button type="button" data-like="${g.id}">👍 ${g.likes || 0}</button>
+          </div>
+        </article>
+      `).join("") || "<p>لا توجد ألعاب مطابقة.</p>";
+
+      grid.querySelectorAll("[data-like]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = games.find((x) => x.id === btn.dataset.like);
+          if (item) likeGame(item);
+        });
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function escapeAttr(s) {
+      try {
+        const u = new URL(s);
+        return (u.protocol === "https:" || u.protocol === "http:") ? u.href : "#";
+      } catch {
+        return "#";
+      }
+    }
+
+    searchInput.addEventListener("input", render);
+    categoryFilter.addEventListener("change", render);
+    document.getElementById("openPublishBtn").addEventListener("click", () => dialog.showModal());
+    document.getElementById("closeDialogBtn").addEventListener("click", () => dialog.close());
+
+    document.getElementById("publishForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      await addGame({
+        title: fd.get("title").trim(),
+        category: fd.get("category"),
+        url: fd.get("url").trim(),
+        description: fd.get("description").trim(),
+        likes: 0
+      });
+      e.target.reset();
+      dialog.close();
+    });
+
+    initStorage();
+  </script>
+</body>
+</html>
